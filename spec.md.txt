@@ -1,0 +1,130 @@
+# SPEC.md — Gourmet Map
+
+## Goal
+Build a production-ready mobile MVP called "Gourmet Map". Users share Instagram Reel or
+post URLs into the app. The app extracts F&B recommendation data (restaurant, bar, café),
+lets the user review and confirm the extraction, saves it to their personal collection,
+and contributes confirmed entries to public weekly rankings of places and creators.
+
+## Stack
+- Mobile: Expo + React Native + TypeScript
+- Backend / Auth / DB: Supabase (Postgres, RLS, Edge Functions)
+- Data fetching: TanStack Query
+- Validation: Zod
+- LLM enrichment: Moonshot Kimi API — CN region (api.moonshot.cn/v1)
+  - Use the openai npm package with baseURL pointed at https://api.moonshot.cn/v1
+  - Model: kimi-k2.5 (256K context, tool calling supported)
+  - Single client singleton at src/lib/moonshot.ts
+- Extraction: adapter interface pattern — mock adapter in dev, Moonshot adapter in prod
+  - Adapter factory at src/extraction/index.ts
+  - Never call LLM provider directly from a screen or Edge Function without going through the adapter
+
+## Environment Variables
+See .env.example for all required keys.
+Required:
+- MOONSHOT_API_KEY
+- MOONSHOT_BASE_URL=https://api.moonshot.cn/v1
+- MOONSHOT_MODEL=kimi-k2.5
+- SUPABASE_URL
+- SUPABASE_ANON_KEY
+- SUPABASE_SERVICE_ROLE_KEY
+- EXPO_PUBLIC_USE_MOCK_EXTRACTOR=true   ← set false in production
+
+## Commands
+- Start app:         npx expo start
+- Type check:        tsc --noEmit
+- Run tests:         jest --passWithNoTests
+- Lint:              eslint . --fix
+- DB migrations:     supabase db push
+- Edge Functions:    supabase functions deploy
+
+## Project Structure
+src/
+  app/                  → Expo Router screens (file-based routing)
+    (tabs)/
+      index.tsx         → Home
+      convert.tsx       → Convert (paste URL)
+      collection.tsx    → Collection (personal history)
+      rankings.tsx      → Rankings (places + creators)
+      profile.tsx       → Profile
+    auth/
+      login.tsx
+      signup.tsx
+    conversion/
+      [id].tsx          → Review screen
+    admin/
+      index.tsx         → Admin tools (role-gated)
+  components/           → Shared UI components
+    theme.ts            → Design tokens (colors, spacing, typography)
+  hooks/                → TanStack Query hooks
+  lib/
+    supabase.ts         → Supabase client
+    moonshot.ts         → Moonshot Kimi client (CN region)
+    schemas.ts          → Zod schemas for all entities
+    repository/         → One file per DB entity
+      profiles.ts
+      conversions.ts
+      places.ts
+      creators.ts
+      rankings.ts
+  extraction/
+    adapter.ts          → Adapter interface + ExtractionResult type
+    mock-adapter.ts     → Returns fixture data
+    moonshot-adapter.ts → Calls Kimi API via tool calling
+    index.ts            → Adapter factory (mock vs real)
+supabase/
+  migrations/           → SQL migration files
+  functions/
+    submit-conversion/  → Edge Function: validate URL, queue extraction
+    compute-rankings/   → Edge Function: weekly cron aggregation
+AGENTS.md
+SPEC.md
+.env.example
+README.md
+
+## Data Model
+Create these tables in order:
+
+| Table                  | Key columns                                                                 |
+|------------------------|-----------------------------------------------------------------------------|
+| profiles               | id (FK → auth.users), username, default_country, role (user/admin)          |
+| countries              | code, name                                                                  |
+| cities                 | id, name, country_code (FK → countries)                                     |
+| creators               | id, handle, platform, profile_url                                           |
+| places                 | id, name, place_type, cuisine, city_id (FK), country_code (FK), dedupe_flag |
+| source_posts           | id, url, platform, submitted_by (FK → profiles), created_at                 |
+| conversions            | id, user_id (FK), source_post_id (FK), creator_id (FK), place_id (FK),      |
+|                        | status, confidence_score, notes, created_at, confirmed_at                   |
+| place_mentions         | id, conversion_id (FK), place_id (FK), confirmed_at                        |
+| weekly_place_rankings  | id, place_id (FK), country_code, week_start, mention_count, rank            |
+| weekly_creator_rankings| id, creator_id (FK), country_code, week_start, confirmed_count,             |
+|                        | top_cuisines (jsonb), top_cities (jsonb), rank                              |
+
+## Conversion Status Lifecycle
+pending → processing → needs_review → confirmed
+                                    → rejected
+                     → failed
+
+## Ranking Rule
+Only confirmed conversions count toward rankings.
+Rankings group by country_code + ISO week (week_start = Monday of that week).
+Deduplicate: one place can only be counted once per user per week.
+
+## ExtractionResult Type (Zod + TypeScript)
+{
+  creator_handle: string,
+  place_name: string,
+  place_type: 'restaurant' | 'bar' | 'cafe' | 'other',
+  cuisine: string,
+  city: string,
+  country: string,
+  notes: string,
+  confidence_score: number   // 0.0 – 1.0
+}
+
+## Done When (Global)
+A phase is complete when:
+1. tsc --noEmit exits with no errors
+2. jest --passWithNoTests passes
+3. All screens render without console errors in Expo Go
+4. Acceptance criteria listed in each phase prompt are met

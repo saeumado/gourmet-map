@@ -1,0 +1,9 @@
+# AGENTS.md
+
+Always read SPEC.md before starting any task.
+Tech stack: Expo + React Native + TypeScript + Supabase + TanStack Query + Zod.
+Extraction must go through `/src/extraction/adapter.ts` interface — never call a provider directly.
+Run `tsc --noEmit` and `jest` before marking any task complete.
+For schema changes, generate a new migration file in `supabase/migrations/`.
+Never hardcode Supabase keys — use environment variables from `.env`.
+Keep components under `src/components/`, screens under `src/app/`.

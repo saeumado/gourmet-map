@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Gourmet Map",
+    "slug": "gourmet-map",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "scheme": "gourmetmap",
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
